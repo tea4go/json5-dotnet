@@ -38,7 +38,7 @@ namespace Json5.Parsing
             string inputBuffer = "";
             string valueBuffer = "";
             double sign = 1;
-            bool doubleQuote = false;
+            char quoteChar = '\0';
             int? line = null;
             int? column = null;
             char c;
@@ -130,7 +130,7 @@ namespace Json5.Parsing
 
                         case '"':
                             state = State.String;
-                            doubleQuote = true;
+                            quoteChar = '"';
                             inputBuffer += (char)this.reader.Read();
                             line = this.reader.Line;
                             column = this.reader.Column;
@@ -138,6 +138,15 @@ namespace Json5.Parsing
 
                         case '\'':
                             state = State.String;
+                            quoteChar = '\'';
+                            inputBuffer += (char)this.reader.Read();
+                            line = this.reader.Line;
+                            column = this.reader.Column;
+                            goto start;
+
+                        case '`':
+                            state = State.String;
+                            quoteChar = '`';
                             inputBuffer += (char)this.reader.Read();
                             line = this.reader.Line;
                             column = this.reader.Column;
@@ -562,33 +571,35 @@ namespace Json5.Parsing
                     return Token(Json5TokenType.Number, sign * (double)BigInteger.Parse("0" + valueBuffer, NumberStyles.HexNumber), inputBuffer);
 
                 case State.String:
+                    if (quoteChar == '`')
+                    {
+                        // Backtick-delimited raw strings: no escape processing, and
+                        // newlines, backslashes and control characters are kept verbatim.
+                        if (r == '`')
+                        {
+                            inputBuffer += (char)this.reader.Read();
+                            return Token(Json5TokenType.String, valueBuffer, inputBuffer, line, column, true);
+                        }
+
+                        if (r == -1)
+                            throw UnexpectedEndOfInput();
+
+                        inputBuffer += c = (char)this.reader.Read();
+                        valueBuffer += c;
+                        goto start;
+                    }
+
+                    if (r == quoteChar)
+                    {
+                        inputBuffer += (char)this.reader.Read();
+                        return Token(Json5TokenType.String, valueBuffer, inputBuffer, line, column);
+                    }
+
                     switch (r)
                     {
                         case '\\':
                             state = State.Escape;
                             inputBuffer += (char)this.reader.Read();
-                            goto start;
-
-                        case '"':
-                            if (doubleQuote)
-                            {
-                                inputBuffer += (char)this.reader.Read();
-                                return Token(Json5TokenType.String, valueBuffer, inputBuffer, line, column);
-                            }
-
-                            inputBuffer += c = (char)this.reader.Read();
-                            valueBuffer += c;
-                            goto start;
-
-                        case '\'':
-                            if (!doubleQuote)
-                            {
-                                inputBuffer += (char)this.reader.Read();
-                                return Token(Json5TokenType.String, valueBuffer, inputBuffer, line, column);
-                            }
-
-                            inputBuffer += c = (char)this.reader.Read();
-                            valueBuffer += c;
                             goto start;
 
                         case '\n':
@@ -814,10 +825,11 @@ namespace Json5.Parsing
                     return true;
             }
 
-            return IsLetter(c);
+            // ECMAScript 5.1 also permits ZWNJ (U+200C) and ZWJ (U+200D) after the first character.
+            return IsLetter(c) || (int)c == 0x200C || (int)c == 0x200D;
         }
 
-        Json5Token Token(Json5TokenType type, object value = null, string input = null, int? line = null, int? column = null)
+        Json5Token Token(Json5TokenType type, object value = null, string input = null, int? line = null, int? column = null, bool isRawString = false)
         {
             if (value != null)
             {
@@ -825,7 +837,7 @@ namespace Json5.Parsing
                 column = column ?? this.reader.Column - input.Length;
             }
 
-            return new Json5Token { Type = type, Value = value, Input = input, Line = line ?? this.reader.Line, Column = column ?? this.reader.Column };
+            return new Json5Token { Type = type, Value = value, Input = input, Line = line ?? this.reader.Line, Column = column ?? this.reader.Column, IsRawString = isRawString };
         }
 
         /// <summary>

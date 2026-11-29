@@ -37,9 +37,8 @@ namespace Json5.Tests.Stringifying
         public void CircularArraysTest()
         {
             var a = new Json5Array();
-            a["a"] = a;
-            //Json5.Stringify(a);
-            Assert.Fail("Not Implemented");
+            a.Add(a);
+            Assert.ThrowsException<Json5SerializationException>(() => Json5.Stringify(a));
         }
     }
 }

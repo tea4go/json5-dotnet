@@ -80,8 +80,7 @@ namespace Json5.Tests.Stringifying
         {
             var o = new Json5Object();
             o["a"] = o;
-            //Json5.Stringify(o);
-            Assert.Fail("Not Implemented");
+            Assert.ThrowsException<Json5SerializationException>(() => Json5.Stringify(o));
         }
     }
 }

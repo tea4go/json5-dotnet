@@ -4,10 +4,17 @@ namespace Json5
 {
     public class Json5Number : Json5Primitive
     {
-        private double value;
+        private readonly double value;
+        private readonly string raw;
 
         public Json5Number(double value)
         {
+            this.value = value;
+        }
+
+        internal Json5Number(string raw, double value)
+        {
+            this.raw = raw;
             this.value = value;
         }
 
@@ -21,9 +28,19 @@ namespace Json5
             get { return this.value; }
         }
 
+        /// <summary>
+        /// Gets the original text of the number as it appeared in the parsed input, if any.
+        /// Used to preserve the exact representation (for example <c>0x10</c>, <c>+2</c> or <c>-0</c>).
+        /// </summary>
+        internal string Raw
+        {
+            get { return this.raw; }
+        }
+
         internal override string ToJson5String(string space, string indent, bool useOneSpaceIndent = false)
         {
-            return AddIndent(this.value.ToString(CultureInfo.InvariantCulture), indent, useOneSpaceIndent);
+            string text = this.raw ?? this.value.ToString(CultureInfo.InvariantCulture);
+            return AddIndent(text, indent, useOneSpaceIndent);
         }
 
         public static implicit operator double(Json5Number value)

@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 
 namespace Json5
@@ -65,13 +67,13 @@ namespace Json5
 
         public override void Add(string key, Json5Value value)
         {
-            this[int.Parse(key)] = value;
+            this[IndexFromKey(key)] = value;
         }
 
         public override bool ContainsKey(string key)
         {
-            int index = int.Parse(key);
-            return index >= 0 && index < this.Count;
+            int index;
+            return TryParseIndex(key, out index) && index < this.Count;
         }
 
         public override ICollection<string> Keys
@@ -81,7 +83,11 @@ namespace Json5
 
         public override bool Remove(string key)
         {
-            this.RemoveAt(int.Parse(key));
+            int index;
+            if (!TryParseIndex(key, out index) || index >= this.Count)
+                return false;
+
+            this.RemoveAt(index);
             return true;
         }
 
@@ -92,8 +98,22 @@ namespace Json5
 
         public override Json5Value this[string key]
         {
-            get { return this[int.Parse(key)]; }
-            set { this[int.Parse(key)] = value; }
+            get { return this[IndexFromKey(key)]; }
+            set { this[IndexFromKey(key)] = value; }
+        }
+
+        private static bool TryParseIndex(string key, out int index)
+        {
+            return int.TryParse(key, NumberStyles.Integer, CultureInfo.InvariantCulture, out index) && index >= 0;
+        }
+
+        private int IndexFromKey(string key)
+        {
+            int index;
+            if (!TryParseIndex(key, out index) || index >= this.Count)
+                throw new ArgumentException("The key must be a valid array index.", nameof(key));
+
+            return index;
         }
 
         public override void Clear()

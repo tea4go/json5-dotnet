@@ -1,63 +1,88 @@
+using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Globalization;
 
 namespace Json5
 {
-    using Parsing;
-
     public class Json5Object : Json5Container, IEnumerable<KeyValuePair<string, Json5Value>>
     {
-        private Dictionary<string, Json5Value> dictionary = new Dictionary<string, Json5Value>();
+        private readonly List<string> order = new List<string>();
+        private readonly Dictionary<string, Json5Value> map = new Dictionary<string, Json5Value>();
 
         public override void Add(string key, Json5Value value)
         {
-            this.dictionary.Add(key, value);
+            if (this.map.ContainsKey(key))
+                throw new ArgumentException("An item with the same key has already been added.", nameof(key));
+
+            this.map.Add(key, value);
+            this.order.Add(key);
         }
 
         public override bool ContainsKey(string key)
         {
-            return this.dictionary.ContainsKey(key);
+            return this.map.ContainsKey(key);
         }
 
         public override ICollection<string> Keys
         {
-            get { return this.dictionary.Keys; }
+            get { return new ReadOnlyCollection<string>(this.order); }
         }
 
         public override bool Remove(string key)
         {
-            return this.dictionary.Remove(key);
+            if (!this.map.Remove(key))
+                return false;
+
+            this.order.Remove(key);
+            return true;
         }
 
         public override ICollection<Json5Value> Values
         {
-            get { return this.dictionary.Values; }
+            get
+            {
+                List<Json5Value> values = new List<Json5Value>(this.order.Count);
+                foreach (string key in this.order)
+                    values.Add(this.map[key]);
+
+                return values;
+            }
         }
 
         public override Json5Value this[string key]
         {
-            get { return this.dictionary[key]; }
-            set { this.dictionary[key] = value; }
+            get { return this.map[key]; }
+            set
+            {
+                if (!this.map.ContainsKey(key))
+                    this.order.Add(key);
+
+                this.map[key] = value;
+            }
         }
 
         public override Json5Value this[int index]
         {
             get { return this[index.ToString()]; }
-            set { base[index.ToString()] = value; }
+            set { this[index.ToString()] = value; }
         }
 
         public override void Clear()
         {
-            this.dictionary.Clear();
+            this.map.Clear();
+            this.order.Clear();
         }
 
         public override int Count
         {
-            get { return this.dictionary.Count; }
+            get { return this.order.Count; }
         }
 
         public IEnumerator<KeyValuePair<string, Json5Value>> GetEnumerator()
         {
-            return this.dictionary.GetEnumerator();
+            foreach (string key in this.order)
+                yield return new KeyValuePair<string, Json5Value>(key, this.map[key]);
         }
 
         public override Json5Type Type
@@ -74,7 +99,6 @@ namespace Json5
 
             string currentIndent = useOneSpaceIndent ? " " : indent;
 
-            // TODO: Use string builder instead of string
             string s = currentIndent + "{" + newLine;
 
             bool isFirstValue = true;
@@ -105,28 +129,62 @@ namespace Json5
             return s;
         }
 
-        private string KeyToString(string key)
+        private static string KeyToString(string key)
         {
             if (key.Length == 0)
                 return "''";
 
-
-            // TODO: Create a Utility class for interally used methods.
-
-            //if(char.IsLetter(key[0]) || char.GetUnicodeCategory(key[0]) == System.Globalization.UnicodeCategory.LetterNumber)
-            //{
-            //  for(int i = 1; i < key.Length; i++)
-            //  {
-
-            //  }
-            //}
-
-            // This will not always work unless we check for Eof after the Identifier.
-            // We should probably handle this another way.
-            if (new Json5Lexer(key).Read().Type == Json5TokenType.Identifier)
+            if (IsValidIdentifierName(key))
                 return key;
 
             return Json5.QuoteString(key);
+        }
+
+        /// <summary>
+        /// Determines whether <paramref name="key"/> is a valid ECMAScript 5 identifier name
+        /// that can be emitted without quotes.
+        /// </summary>
+        internal static bool IsValidIdentifierName(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+                return false;
+
+            for (int i = 0; i < key.Length; i++)
+            {
+                char c = key[i];
+                if (i == 0)
+                {
+                    if (!IsIdentifierStart(c))
+                        return false;
+                }
+                else if (!IsIdentifierPart(c))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsIdentifierStart(char c)
+        {
+            return c == '$' || c == '_' || char.IsLetter(c)
+                || char.GetUnicodeCategory(c) == UnicodeCategory.LetterNumber;
+        }
+
+        private static bool IsIdentifierPart(char c)
+        {
+            switch (char.GetUnicodeCategory(c))
+            {
+                case UnicodeCategory.NonSpacingMark:
+                case UnicodeCategory.SpacingCombiningMark:
+                case UnicodeCategory.DecimalDigitNumber:
+                case UnicodeCategory.ConnectorPunctuation:
+                    return true;
+            }
+
+            // ECMAScript 5.1 also permits ZWNJ (U+200C) and ZWJ (U+200D) after the first character.
+            return IsIdentifierStart(c) || (int)c == 0x200C || (int)c == 0x200D;
         }
     }
 }

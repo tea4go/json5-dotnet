@@ -30,6 +30,12 @@ namespace Json5.Parsing
 
         public int Column { get; set; }
 
+        /// <summary>
+        /// Gets or sets a value indicating whether this string token came from a backtick-delimited raw string,
+        /// which may not be used as an object key.
+        /// </summary>
+        public bool IsRawString { get; set; }
+
         public string String
         {
             get { return (string)this.Value; }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace Json5
 {
@@ -30,7 +31,45 @@ namespace Json5
             if (space != null && space.Length > 10)
                 space = space.Remove(10);
 
+            EnsureNoCircularReferences(this);
+
             return this.ToJson5String(space, "");
+        }
+
+        /// <summary>
+        /// Walks the value tree and throws if a container is reachable from itself (a circular reference).
+        /// Shared (DAG) references that do not form a cycle are allowed.
+        /// </summary>
+        internal static void EnsureNoCircularReferences(Json5Value value)
+        {
+            CheckCircular(value, new HashSet<Json5Value>());
+        }
+
+        private static void CheckCircular(Json5Value value, HashSet<Json5Value> ancestors)
+        {
+            Json5Container container = value as Json5Container;
+            if (container == null)
+                return;
+
+            if (!ancestors.Add(container))
+            {
+                throw new Json5SerializationException(
+                    "A circular reference was detected while serializing a Json5Value.");
+            }
+
+            Json5Array array = container as Json5Array;
+            if (array != null)
+            {
+                foreach (Json5Value item in array)
+                    CheckCircular(item, ancestors);
+            }
+            else
+            {
+                foreach (KeyValuePair<string, Json5Value> pair in (Json5Object)container)
+                    CheckCircular(pair.Value, ancestors);
+            }
+
+            ancestors.Remove(container);
         }
 
         internal abstract string ToJson5String(string space, string indent, bool useOneSpaceIndent = false);

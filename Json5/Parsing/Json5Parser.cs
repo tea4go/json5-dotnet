@@ -15,7 +15,7 @@ namespace Json5.Parsing
         private Json5Value root;
         private Stack<Json5Container> stack;
         private Json5Container currentContainer;
-        private bool parsed = false;
+        private bool finished;
 
         /// <summary>
         /// Constructs a new <see cref="Json5Parser"/> using a<see cref="TextReader"/>.
@@ -27,25 +27,45 @@ namespace Json5.Parsing
         }
 
         /// <summary>
-        /// Parses and returns a <see cref="Json5Value"/>.
+        /// Parses a single JSON5 value and verifies that nothing but whitespace and comments follows it.
         /// </summary>
         /// <returns>A <see cref="Json5Value"/>.</returns>
         public Json5Value Parse()
         {
-            if (this.parsed)
-                throw new InvalidOperationException("A Json5Parser may only be used once.");
+            return this.ParseInternal(false);
+        }
 
+        /// <summary>
+        /// Parses the next top-level JSON5 value from the stream, returning immediately once that value is complete
+        /// without consuming any of the following input.
+        /// </summary>
+        /// <returns>A <see cref="Json5Value"/>, or <c>null</c> if the end of the input has been reached.</returns>
+        public Json5Value ParseNext()
+        {
+            if (this.finished)
+                return null;
+
+            Json5Value value = this.ParseInternal(true);
+            if (value == null)
+                this.finished = true;
+
+            return value;
+        }
+
+        private Json5Value ParseInternal(bool stopAtEnd)
+        {
             this.state = State.Value;
             this.root = null;
             this.stack = new Stack<Json5Container>();
             this.currentContainer = null;
-            this.parsed = true;
 
             string key = null;
-
-        start:
             Json5Token token = this.lexer.Read();
 
+            if (stopAtEnd && token.Type == Json5TokenType.Eof)
+                return null;
+
+        dispatch:
             switch (this.state)
             {
                 case State.Value:
@@ -53,22 +73,23 @@ namespace Json5.Parsing
                     {
                         case Json5TokenType.String:
                             this.Add(new Json5String(token.String), key);
-                            goto start;
+                            goto advance;
 
                         case Json5TokenType.Number:
-                            this.Add(new Json5Number(token.Number), key);
-                            goto start;
+                            // Keep the original text so that values such as 0x10, +2 or -0 round-trip unchanged.
+                            this.Add(new Json5Number(token.Input, token.Number), key);
+                            goto advance;
 
                         case Json5TokenType.Punctuator:
                             switch (token.Character)
                             {
                                 case '[':
                                     this.Add(new Json5Array(), key);
-                                    goto start;
+                                    goto advance;
 
                                 case '{':
                                     this.Add(new Json5Object(), key);
-                                    goto start;
+                                    goto advance;
                             }
 
                             throw UnexpectedToken(token);
@@ -82,23 +103,23 @@ namespace Json5.Parsing
                             {
                                 case "true":
                                     this.Add(new Json5Boolean(true), key);
-                                    goto start;
+                                    goto advance;
 
                                 case "false":
                                     this.Add(new Json5Boolean(false), key);
-                                    goto start;
+                                    goto advance;
 
                                 case "null":
                                     this.Add(Json5Value.Null, key);
-                                    goto start;
+                                    goto advance;
 
                                 case "Infinity":
-                                    this.Add(new Json5Number(double.PositiveInfinity), key);
-                                    goto start;
+                                    this.Add(new Json5Number(token.Input, double.PositiveInfinity), key);
+                                    goto advance;
 
                                 case "NaN":
-                                    this.Add(new Json5Number(double.NaN), key);
-                                    goto start;
+                                    this.Add(new Json5Number(token.Input, double.NaN), key);
+                                    goto advance;
                             }
 
                             break;
@@ -110,11 +131,11 @@ namespace Json5.Parsing
                     if (token.Type == Json5TokenType.Punctuator && token.Character == ']')
                     {
                         this.Pop();
-                        goto start;
+                        goto advance;
                     }
 
                     this.state = State.Value;
-                    goto case State.Value;
+                    goto dispatch;
 
                 case State.AfterArrayElement:
                     if (token.Type == Json5TokenType.Punctuator)
@@ -123,11 +144,11 @@ namespace Json5.Parsing
                         {
                             case ',':
                                 this.state = State.BeforeArrayElement;
-                                goto start;
+                                goto advance;
 
                             case ']':
                                 this.Pop();
-                                goto start;
+                                goto advance;
                         }
                     }
 
@@ -140,19 +161,27 @@ namespace Json5.Parsing
                             if (token.Character == '}')
                             {
                                 this.Pop();
-                                goto start;
+                                goto advance;
                             }
 
                             break;
 
                         case Json5TokenType.Identifier:
-                        case Json5TokenType.String:
                             // All identifiers are valid as keys
                             // even if they are literals like
                             // `true`, `null`, or `Infinity`.
                             key = token.String;
                             this.state = State.AfterObjectKey;
-                            goto start;
+                            goto advance;
+
+                        case Json5TokenType.String:
+                            // Backtick-delimited raw strings are values only; they are not valid object keys.
+                            if (token.IsRawString)
+                                throw UnexpectedToken(token);
+
+                            key = token.String;
+                            this.state = State.AfterObjectKey;
+                            goto advance;
                     }
 
                     break;
@@ -162,7 +191,7 @@ namespace Json5.Parsing
                         break;
 
                     this.state = State.Value;
-                    goto start;
+                    goto advance;
 
                 case State.AfterObjectValue:
                     if (token.Type == Json5TokenType.Punctuator)
@@ -171,11 +200,11 @@ namespace Json5.Parsing
                         {
                             case ',':
                                 this.state = State.BeforeObjectKey;
-                                goto start;
+                                goto advance;
 
                             case '}':
                                 this.Pop();
-                                goto start;
+                                goto advance;
                         }
                     }
 
@@ -189,7 +218,13 @@ namespace Json5.Parsing
             }
 
             throw UnexpectedToken(token);
-            //throw new Exception("Invalid tree state.");
+
+        advance:
+            if (this.state == State.End && stopAtEnd)
+                return this.root;
+
+            token = this.lexer.Read();
+            goto dispatch;
         }
 
         /// <summary>
@@ -199,9 +234,6 @@ namespace Json5.Parsing
         /// <remarks>This also sets the current container and changes the state of the parser if appropriate.</remarks>
         void Push(Json5Container container)
         {
-            //if(this.root == null)
-            //  this.root = container;
-
             this.stack.Push(container);
             this.currentContainer = container;
 
