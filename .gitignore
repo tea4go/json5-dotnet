@@ -320,3 +320,6 @@ ASALocalRun/
 *.binlog
 
 .vscode/
+
+# 本地验证输出目录
+verify-out/
