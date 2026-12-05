@@ -24,5 +24,11 @@ namespace Json5
         /// Gets or sets a value indicating whether this member is ignored during mapping.
         /// </summary>
         public bool Ignore { get; set; }
+
+        /// <summary>
+        /// Gets or sets a value indicating whether this member is omitted during serialization when its value is
+        /// the default for its type (null, zero, false, an empty string, or an empty collection).
+        /// </summary>
+        public bool OmitIfDefault { get; set; }
     }
 }

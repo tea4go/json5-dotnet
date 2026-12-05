@@ -10,7 +10,7 @@ namespace Json5
     /// Maps parsed JSON5 values onto strongly typed CLR objects using reflection and
     /// <see cref="Json5PropertyAttribute"/> annotations.
     /// </summary>
-    public static class Json5Serializer
+    public static partial class Json5Serializer
     {
         /// <summary>
         /// Parses the text and maps the resulting value onto <typeparamref name="T"/>.
@@ -107,6 +107,23 @@ namespace Json5
 
             if (type == typeof(Guid))
                 return ToGuid(value, path);
+
+            if (type == typeof(byte[]))
+            {
+                Json5String base64 = value as Json5String;
+                if (base64 != null)
+                {
+                    try
+                    {
+                        return Convert.FromBase64String((string)base64);
+                    }
+                    catch (FormatException ex)
+                    {
+                        throw new Json5SerializationException(string.Format(
+                            "The string at {0} is not valid base64.", path), ex);
+                    }
+                }
+            }
 
             Json5Array array = value as Json5Array;
             if (type.IsArray)
