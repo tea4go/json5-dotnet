@@ -1,6 +1,6 @@
+using System;
 using System.Collections;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace Json5
 {
@@ -40,7 +40,18 @@ namespace Json5
 
         void ICollection<KeyValuePair<string, Json5Value>>.CopyTo(KeyValuePair<string, Json5Value>[] array, int arrayIndex)
         {
-            this.ToArray().CopyTo(array, arrayIndex);
+            // 这里不能写 this.ToArray()：Enumerable.ToArray 会把本类型当作 ICollection<T> 走快速路径，
+            // 反过来调用本方法，形成无限递归导致 StackOverflowException。直接枚举复制即可（走 Keys + 索引器）。
+            if (array == null)
+                throw new ArgumentNullException(nameof(array));
+            if (arrayIndex < 0 || arrayIndex > array.Length)
+                throw new ArgumentOutOfRangeException(nameof(arrayIndex));
+            if (array.Length - arrayIndex < this.Count)
+                throw new ArgumentException("The destination array is not long enough to copy all the items in the collection.", nameof(array));
+
+            int index = arrayIndex;
+            foreach (KeyValuePair<string, Json5Value> pair in (IEnumerable<KeyValuePair<string, Json5Value>>)this)
+                array[index++] = pair;
         }
 
         public abstract int Count { get; }
